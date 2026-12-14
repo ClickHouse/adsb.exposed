@@ -10,7 +10,7 @@
 --
 -- This is an experiment, and it is not how the service works. See README.md in this directory
 -- for creating and configuring the bucket and the IAM role.
--- Requires ClickHouse Cloud 26.10 or newer: the background compaction of Iceberg tables exists only in ClickHouse Cloud.
+-- Requires ClickHouse Cloud 26.12 or newer: the background compaction of Iceberg tables exists only in ClickHouse Cloud.
 
 
 SET allow_insert_into_iceberg = 1; -- For CREATE TABLE and INSERT.
@@ -54,25 +54,19 @@ SET allow_insert_into_iceberg = 1; -- For CREATE TABLE and INSERT.
 --
 -- The compaction (the SETTINGS of the tables). Every refresh adds a small file, which every tile query has to open.
 -- The background compaction of ClickHouse Cloud merges them: it selects the files smaller than
--- iceberg_data_file_size_lower_threshold_compaction (compressed size), in the order of commits, groups them by up to
--- iceberg_compaction_max_bytes_in_data_file, merge-sorts every group by the sort order of the table, and splits the result
--- into files of iceberg_compaction_max_bytes_in_data_file each - but measured on uncompressed data.
--- The defaults (384 MiB and 512 MiB) don't fit together: the result files are smaller than 384 MiB after compression,
--- so they are selected again by every next compaction, and so are the files of the history smaller than 384 MiB.
--- How large the result files are after compression depends on the data: 4 GiB uncompressed gave ~450 MiB compressed
--- for planes_mercator_sample100, but only ~108 MiB for planes_mercator (compression ratio ~38), below the threshold,
--- so that table was rewritten endlessly (ClickHouse/clickhouse-private#83527).
--- Until the output is cut by the compressed size, the limit is set to 1 TiB: every merge writes a single file.
--- A merge then reads up to iceberg_max_number_datafiles_to_compact files at once. With the default (1000), a merge of planes_mercator
--- took 90 GiB of memory in the first minute, before reading a row; with 100, it peaks at ~31 GiB when it starts.
--- The lower threshold is 10 GiB: files are merged again, up to 16 at a time, until they are 10 GiB compressed, which rewrites
--- every row a few times, like the levels of MergeTree merges. The upper threshold must be above it (#76227).
--- (With a threshold of 128 MiB, the files written by INSERTs, ~110 MiB, were merged once and stayed small.)
--- The compaction runs once a day (iceberg_compaction_delay_bias): the files of a day (96 refreshes, a few GB for planes_mercator)
--- are merged into a single file, sorted by the Morton curve, so the row groups and pages of it are skipped by tile queries.
--- A day's batch for the sample tables is smaller than the threshold and is merged again with the next days, until it is large enough.
--- The compaction never merges the files that are already large enough, so the number of the files of the new data grows
--- by a few files a day; to restore the layout of the history, the tables can be rebuilt (see README.md).
+-- iceberg_data_file_size_lower_threshold_compaction (compressed size), up to iceberg_max_number_datafiles_to_compact of them
+-- and up to iceberg_compaction_max_bytes_to_merge (150 GiB) in total, merge-sorts them by the sort order of the table,
+-- and writes a single file. A merge reads its inputs with a budget of its own (iceberg_compaction_parquet_memory_high_watermark,
+-- 512 MiB, and a few threads), so it takes a few hundred MiB to 2 GiB of memory, like a merge of MergeTree.
+-- The lower threshold is 1 GiB: the files of the refreshes are merged, up to 16 at a time, and merged again until they are 1 GiB
+-- compressed. The larger files, like the history, are never merged again. Don't raise the threshold to several GiB:
+-- every merge would then rewrite 16 large files into one, and before ClickHouse Cloud 26.12, merges like that took all the memory
+-- of a server (ClickHouse/clickhouse-private#88214).
+-- The compaction runs once a day (iceberg_compaction_delay_bias): the files of a day (96 refreshes) are merged into files
+-- sorted by the Morton curve, so their row groups and pages are skipped by tile queries. The number of the files of the new data
+-- grows by a few files a day; to restore the layout of the history, the tables can be rebuilt (see README.md).
+-- Every merge is committed as soon as it finishes (since ClickHouse Cloud 26.12; before, the merges were committed in batches,
+-- and a merge that was not committed yet was lost on restart, ClickHouse/clickhouse-private#83542).
 -- allow_experimental_cleanup_old_data_files_compaction deletes the merged files, together with the snapshots
 -- that referenced them, iceberg_compaction_data_cleanup (3 hours) after the compaction.
 --
@@ -155,11 +149,8 @@ SETTINGS
     allow_experimental_iceberg_compaction = 1,
     allow_experimental_cleanup_old_data_files_compaction = 1,
     iceberg_compaction_delay_bias = 86400,
-    iceberg_data_file_size_lower_threshold_compaction = '10Gi', -- Files are merged until they reach 10 GiB (compressed).
-    iceberg_data_file_size_upper_threshold_compaction = '1Ti', -- Must be above the lower threshold (#76227).
-    iceberg_compaction_max_bytes_in_data_file = '1Ti', -- A single result file per merge, see above.
-    iceberg_max_number_datafiles_to_compact = 16, -- A merge opens all its inputs at once: ~31 GiB of memory for 100 files.
-    iceberg_compaction_commit_batch_size = 5; -- Publish merges soon; unpublished merges are lost on restart (#83542).
+    iceberg_data_file_size_lower_threshold_compaction = '1Gi', -- Files are merged until they reach 1 GiB (compressed).
+    iceberg_max_number_datafiles_to_compact = 16;
 
 -- The level-of-detail tables have the same structure.
 -- Note: CREATE TABLE ... AS cannot be used here, as it would copy the location of the table.
@@ -186,11 +177,8 @@ SETTINGS
     allow_experimental_iceberg_compaction = 1,
     allow_experimental_cleanup_old_data_files_compaction = 1,
     iceberg_compaction_delay_bias = 86400,
-    iceberg_data_file_size_lower_threshold_compaction = '10Gi', -- Files are merged until they reach 10 GiB (compressed).
-    iceberg_data_file_size_upper_threshold_compaction = '1Ti', -- Must be above the lower threshold (#76227).
-    iceberg_compaction_max_bytes_in_data_file = '1Ti', -- A single result file per merge, see above.
-    iceberg_max_number_datafiles_to_compact = 16, -- A merge opens all its inputs at once: ~31 GiB of memory for 100 files.
-    iceberg_compaction_commit_batch_size = 5; -- Publish merges soon; unpublished merges are lost on restart (#83542).
+    iceberg_data_file_size_lower_threshold_compaction = '1Gi', -- Files are merged until they reach 1 GiB (compressed).
+    iceberg_max_number_datafiles_to_compact = 16;
 
 CREATE TABLE planes_mercator_iceberg_sample100
 (
@@ -214,11 +202,8 @@ SETTINGS
     allow_experimental_iceberg_compaction = 1,
     allow_experimental_cleanup_old_data_files_compaction = 1,
     iceberg_compaction_delay_bias = 86400,
-    iceberg_data_file_size_lower_threshold_compaction = '10Gi', -- Files are merged until they reach 10 GiB (compressed).
-    iceberg_data_file_size_upper_threshold_compaction = '1Ti', -- Must be above the lower threshold (#76227).
-    iceberg_compaction_max_bytes_in_data_file = '1Ti', -- A single result file per merge, see above.
-    iceberg_max_number_datafiles_to_compact = 16, -- A merge opens all its inputs at once: ~31 GiB of memory for 100 files.
-    iceberg_compaction_commit_batch_size = 5; -- Publish merges soon; unpublished merges are lost on restart (#83542).
+    iceberg_data_file_size_lower_threshold_compaction = '1Gi', -- Files are merged until they reach 1 GiB (compressed).
+    iceberg_max_number_datafiles_to_compact = 16;
 
 
 -- 2. The source tables must persist the block number and the offset of every row:
