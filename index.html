@@ -1,9 +1,49 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
     <meta charset="utf-8">
-    <link rel="icon" href="favicon.png">
-    <title>ADS-B Massive Visualizer</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ADS-B Massive Visualizer – Interactive Flight Map</title>
+    <meta name="description" content="Explore billions of ADS-B aircraft positions on an interactive flight map. Zoom into airports, filter by date or aircraft, and query flight paths with SQL.">
+    <meta name="robots" content="max-image-preview:large">
+    <link rel="canonical" href="https://adsb.exposed/">
+    <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="adsb.exposed">
+    <meta property="og:url" content="https://adsb.exposed/">
+    <meta property="og:title" content="ADS-B Flight Map – Billions of aircraft positions">
+    <meta property="og:description" content="Explore billions of ADS-B aircraft positions on an interactive flight map. Zoom into airports, filter by date or aircraft, and query flight paths with SQL.">
+    <meta property="og:image" content="https://adsb.exposed/social/map.jpg">
+    <meta property="og:image:type" content="image/jpeg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="An ADS-B map of Europe with bright flight paths converging at major airports, powered by ClickHouse.">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="ADS-B Flight Map – Billions of aircraft positions">
+    <meta name="twitter:description" content="Explore billions of ADS-B aircraft positions on an interactive flight map. Zoom into airports, filter by date or aircraft, and query flight paths with SQL.">
+    <meta name="twitter:image" content="https://adsb.exposed/social/map.jpg">
+    <meta name="twitter:image:alt" content="An ADS-B map of Europe with bright flight paths converging at major airports, powered by ClickHouse.">
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "adsb.exposed",
+        "alternateName": "ADS-B Massive Visualizer",
+        "url": "https://adsb.exposed/",
+        "mainEntity": {
+            "@type": "WebApplication",
+            "name": "ADS-B Massive Visualizer",
+            "url": "https://adsb.exposed/",
+            "image": "https://adsb.exposed/social/map.jpg",
+            "description": "Interactive 2D and 3D maps of aircraft positions, ship traffic and other geographic data, with custom SQL queries in ClickHouse.",
+            "applicationCategory": "ReferenceApplication",
+            "operatingSystem": "Any",
+            "isAccessibleForFree": true,
+            "author": { "@type": "Person", "name": "Alexey Milovidov" },
+            "publisher": { "@type": "Organization", "name": "ClickHouse", "url": "https://clickhouse.com/" }
+        }
+    }
+    </script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
     <style>
         :root {
@@ -57,7 +97,7 @@
            track — it rendered as a sliver and no amount of invalidateSize() could grow it,
            because it was the grid, not Leaflet, that had the wrong size. An empty track is
            sized to zero anyway, so the hidden slider leaves no gap behind. */
-        #proud { grid-row: 1; }
+        header { grid-row: 1; }
         #datasets { grid-row: 2; }
         #query { grid-row: 3; }
         #examples { grid-row: 4; }
@@ -77,8 +117,11 @@
             grid-template-columns: auto fit-content(20%);
         }
 
-        #proud {
+        header {
             grid-column: span 2;
+            display: grid;
+            grid-template-columns: 1fr auto 1fr;
+            align-items: center;
             font-family: sans-serif;
             font-size: 14pt;
             background: linear-gradient(
@@ -91,11 +134,15 @@
             );
             color: black;
             text-align: center;
-            padding: 0.125em;
-            text-decoration: none;
+            padding: .125em .5em;
         }
 
-        #proud:hover {
+        header h1 { margin: 0; font-size: .9em; text-align: left; }
+        header a { color: inherit; }
+        #proud { text-decoration: none; }
+        #guide { justify-self: end; font-size: .9em; }
+
+        header:has(#proud:hover) {
             background: linear-gradient(
                 90deg,
                 yellow 0%,
@@ -575,13 +622,56 @@
         #workers input[type=number] {
             width: 4em;
         }
+
+        /* Keep the map visible when the dataset and example rows would wrap many times. */
+        @media (max-width: 960px), (max-height: 600px) {
+            header { font-size: 16px; }
+            header .long { display: none; }
+            .choices, #stats {
+                min-width: 0;
+                overflow-x: auto;
+                white-space: nowrap;
+                scrollbar-width: thin;
+            }
+            #datasets { display: flex; align-items: center; }
+            #datasets > * { flex: none; }
+            #github-stars { order: 1; margin: 0; }
+            #toggle-3d, #active-filter { float: none; margin: 0; }
+            #toggle-3d { margin-right: .5em; }
+            #active-filter-text { max-width: 50vw; }
+            #stats { font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+            #query { font-size: 16px; }
+            #report { font-size: 13px; overflow-wrap: break-word; }
+            .leaflet-control-attribution { font-size: 10px; }
+            #layers, #select, #provider { bottom: 4.5em; font-size: 16px; }
+        }
     </style>
+    <noscript>
+        <style>
+            body { display: block; color: white; font-family: sans-serif; text-align: center; }
+            body > div, #timeslider, #query, #datasets { display: none; }
+            main { margin: 2em auto; width: min(92%, 60em); }
+            main img { width: 100%; height: auto; }
+            main a { color: yellow; }
+        </style>
+    </noscript>
 </head>
 
 <body>
-    <a id="proud" href="https://github.com/ClickHouse/ClickHouse">Proudly made with <b>ClickHouse</b> open-source database</a>
+    <header>
+        <h1>ADS-B <span class="long">Massive Visualizer</span></h1>
+        <a id="proud" href="https://github.com/ClickHouse/ClickHouse"><span class="long">Proudly made with </span><b>ClickHouse</b><span class="long"> open-source database</span></a>
+        <a id="guide" href="guide.html">Map guide</a>
+    </header>
+    <noscript>
+        <main>
+            <img src="social/map.jpg" width="1200" height="630" alt="Flight paths over Europe on the ADS-B map">
+            <p>Enable JavaScript to explore aircraft positions and filter flights by date, or
+                <a href="guide.html">view the illustrated flight map guide</a>.</p>
+        </main>
+    </noscript>
     <div id="datasets" class="choices"></div>
-    <textarea spellcheck="false" data-gramm="false" id="query"></textarea>
+    <textarea spellcheck="false" data-gramm="false" id="query" aria-label="SQL query for the map"></textarea>
     <div id="examples" class="choices"><div id="active-filter">Filter: <b id="active-filter-text"></b><b id="active-filter-clear" title="Clear the filter">&times;</b></div></div>
     <div id="timeslider">
         <span id="timeslider-title">Time: <span id="timeslider-label"></span></span>
@@ -601,7 +691,7 @@
     <div id="picture"><img/><span id="picture-copyright">Picture from Wikipedia, &copy; the details at the corresponding page.</span></div>
     <div id="error"><span id="error-close" title="Close">&times;</span><span id="error-text"></span></div>
     <div id="layers">👁</div>
-    <div id="select"><img src="pointer.svg"/></div>
+    <div id="select"><img src="pointer.svg" alt="Select an area for a report"/></div>
 
     <div id="provider"></div>
 
@@ -828,6 +918,13 @@
             while (elem.firstChild) elem.removeChild(elem.firstChild);
         }
 
+        /// A shared link can select a dataset or example beyond the edge of a narrow screen.
+        function revealChoice(choice) {
+            if (choice.parentElement.scrollWidth > choice.parentElement.clientWidth) {
+                choice.scrollIntoView({block: 'nearest', inline: 'nearest'});
+            }
+        }
+
         function switchDataset(name) {
             if (!datasets[name] || datasets[name].external) return;
             dataset = name;
@@ -847,9 +944,11 @@
                 other.classList.remove('selected');
                 if (dataset == other.innerText) {
                     other.classList.add('selected');
+                    revealChoice(other);
                 }
             }
 
+            examples_elem.scrollLeft = 0;
             examples_elem.append('Examples: ');
             /// The row was just cleared; put the (floated) filter slab back into it.
             examples_elem.append(active_filter_elem);
@@ -1263,6 +1362,7 @@
             last_selected_example = findExampleForQuery(query);
             for (const example of examples_elem.querySelectorAll('span')) {
                 example.classList.toggle('selected', query == queries[example.textContent]);
+                if (example.classList.contains('selected')) revealChoice(example);
             }
         }
 
@@ -1296,6 +1396,7 @@
             active_filter_text_elem.textContent = text;
             active_filter_elem.title = text;
             active_filter_elem.style.display = 'inline-block';
+            revealChoice(active_filter_elem);
         }
 
         /// Drop the active filter, keeping the rest of the query (including the user's edits
@@ -2220,6 +2321,13 @@
                 time_window = { from: dateStrToDay(tfrom), to: dateStrToDay(tto) };
                 time_reset_elem.style.display = 'block';
             }
+            /// Social and newsletter links can carry tracking parameters alone.
+            /// Passing missing coordinates to Leaflet would center the map at (0, 0).
+            function restoreView() {
+                if (params.has('lat') && params.has('lng')) {
+                    map.setView({lat: params.get('lat'), lng: params.get('lng')}, params.get('zoom') ?? map.getZoom());
+                }
+            }
             const hash = params.get('query');
             if (hash) {
                 loadQuery(hash).then(query => {
@@ -2227,11 +2335,11 @@
                     /// Before updateMap, which displays the active filter and for that needs to
                     /// know which example the query was filtered from.
                     selectExampleForQuery(query);
-                    map.setView({lat: params.get('lat'), lng: params.get('lng')}, params.get('zoom'));
+                    restoreView();
                     updateMap();
                 });
             } else {
-                map.setView({lat: params.get('lat'), lng: params.get('lng')}, params.get('zoom'));
+                restoreView();
                 if (time_window) updateMap();
             }
             const box = params.get('box');

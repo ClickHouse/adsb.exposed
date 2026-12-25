@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>How to Read an ADS-B Flight Map | adsb.exposed</title>
+    <meta name="description" content="Follow helicopter routes around Manhattan and compare runway patterns at Schiphol and Denver. Learn how to filter flight paths by date, aircraft and area.">
+    <meta name="robots" content="max-image-preview:large">
+    <link rel="canonical" href="https://adsb.exposed/guide.html">
+    <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="adsb.exposed">
+    <meta property="og:url" content="https://adsb.exposed/guide.html">
+    <meta property="og:title" content="Flight paths up close – A guide to the ADS-B map">
+    <meta property="og:description" content="Follow helicopter routes around Manhattan and compare runway patterns at Schiphol and Denver. Learn how to filter flight paths by date, aircraft and area.">
+    <meta property="og:image" content="https://adsb.exposed/social/guide.jpg">
+    <meta property="og:image:type" content="image/jpeg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Yellow and green helicopter tracks trace the Hudson and East rivers around Lower Manhattan.">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Flight paths up close – A guide to the ADS-B map">
+    <meta name="twitter:description" content="Follow helicopter routes around Manhattan and compare runway patterns at Schiphol and Denver. Learn how to filter flight paths by date, aircraft and area.">
+    <meta name="twitter:image" content="https://adsb.exposed/social/guide.jpg">
+    <meta name="twitter:image:alt" content="Yellow and green helicopter tracks trace the Hudson and East rivers around Lower Manhattan.">
+    <style>
+        :root { color-scheme: dark; background: #101213; color: #eee; font: 17px/1.55 system-ui, sans-serif; }
+        body { margin: auto; max-width: 68rem; padding: 0 5vw; }
+        a { color: #ff0; text-underline-offset: .2em; }
+        a:hover { color: white; }
+        nav, footer { padding: 1.2rem 0; }
+        nav { display: flex; justify-content: space-between; border-bottom: 1px solid #444; }
+        nav a:first-child { font-weight: bold; text-decoration: none; }
+        h1, h2, h3 { line-height: 1.15; text-wrap: balance; }
+        h1 { font-size: clamp(2.2rem, 6vw, 4rem); letter-spacing: -.04em; margin: .8em 0 .3em; }
+        p { margin: .6em 0; color: #ccc; }
+        .intro { font-size: 1.15em; max-width: 66ch; }
+        .views { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.4em; margin: 2em 0; }
+        .views a { display: block; }
+        .views img { display: block; width: 100%; height: auto; margin-bottom: .8em; }
+        .views h2 { margin: 0; font-size: 1.15em; }
+        .views p { font-size: .95em; }
+        article { border-top: 1px solid #444; padding: .5em 0 1.5em; }
+        article p { max-width: 74ch; }
+        strong { color: white; }
+        footer { border-top: 1px solid #444; font-size: .85em; }
+        footer a { color: inherit; }
+        @media (max-width: 760px) { .views { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+    <nav aria-label="Site">
+        <a href="./">adsb.exposed</a>
+        <a href="./">Open the map ↗</a>
+    </nav>
+    <main>
+        <h1>How to read an ADS-B flight map</h1>
+        <p class="intro">Aircraft broadcast their position, altitude and speed using ADS-B. Plot billions of those reports
+            together and you can see how aircraft approach a runway or follow the bends of a river.</p>
+        <div class="views">
+            <section>
+                <a href="./?dataset=Planes&amp;zoom=12&amp;lat=40.7168&amp;lng=-74.0108&amp;query=c307b16cec0e18c0c9e588212ea1335f">
+                    <img src="pictures/helicopters-guide.jpg" alt="Two bright trails wrap around the southern tip of Manhattan" width="720" height="480">
+                    <h2>Manhattan helicopters ↗</h2>
+                </a>
+                <p>Follow the Hudson downstream until the tracks curve around the Battery. Turn on the street map with the eye button to compare the routes with the shoreline.</p>
+            </section>
+            <section>
+                <a href="./?dataset=Planes&amp;zoom=12&amp;lat=52.3103&amp;lng=4.7577">
+                    <img src="pictures/schiphol-guide.jpg" alt="Curved approaches meet red runway traces at Amsterdam Schiphol" width="720" height="480">
+                    <h2>Amsterdam Schiphol ↗</h2>
+                </a>
+                <p>Find the long north–south runway west of the terminals. Zoom in and follow the taxiway that connects it to the rest of the airport.</p>
+            </section>
+            <section>
+                <a href="./?dataset=Planes&amp;zoom=11&amp;lat=39.8665&amp;lng=-104.6434">
+                    <img src="pictures/denver-guide.jpg" alt="Parallel approaches and broad turns around Denver International Airport" width="720" height="480">
+                    <h2>Denver International ↗</h2>
+                </a>
+                <p>Look for parallel lines extending from the airport. Drag across the time chart to compare the approaches on different days.</p>
+            </section>
+        </div>
+        <article>
+            <h2>What do the colors mean?</h2>
+            <p>Each pixel combines position reports from a small area. In <strong>Altitude &amp; Velocity</strong>,
+                low, slow traffic appears red. Green increases with altitude and blue increases with ground speed.
+                Zoom in to separate nearby paths. Gaps can reflect limited receiver coverage.</p>
+            <p>Switch to <strong>Boeing vs. Airbus</strong> or <strong>Gliders</strong> to change what the map draws.
+                Each example has its own color scheme. You can inspect and edit the SQL above the map.</p>
+            <h2>Which aircraft flew here?</h2>
+            <p>Use the selection tool beside the eye button and drag a rectangle, or drag with the right mouse button.
+                The report lists flights and aircraft types for that area. Choose an entry to filter the map.
+                Copy the address to share the view, including the time range and selection.</p>
+            <h2>Beyond air traffic</h2>
+            <p>Switch datasets to explore <a href="./?dataset=Ships&amp;zoom=6&amp;lat=40&amp;lng=-72">ship tracks off the US East Coast</a>,
+                <a href="./?dataset=Taxi&amp;zoom=11&amp;lat=40.75&amp;lng=-73.98">New York taxi pickups</a> or
+                <a href="./?dataset=OSM&amp;zoom=6&amp;lat=51&amp;lng=7">OpenStreetMap nodes in Europe</a>.
+                ClickHouse runs the selected query for each map tile as you move and zoom.</p>
+        </article>
+    </main>
+    <footer>
+        <p>Flight data © <a href="https://www.adsb.lol/">adsb.lol</a> (<a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>),
+            <a href="https://airplanes.live/">airplanes.live</a> and <a href="https://www.adsbexchange.com/">ADS-B Exchange</a>.
+            Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</p>
+        <p><a href="https://github.com/ClickHouse/adsb.exposed#data-source">Data sources and code</a> ·
+            <a href="https://clickhouse.com/blog/interactive-visualization-analytics-adsb-flight-data-with-clickhouse">How the map works</a></p>
+    </footer>
+</body>
+</html>

@@ -1,6 +1,8 @@
-# ADS-B Massive Visualizer
+# [ADS-B Massive Visualizer](https://adsb.exposed/)
 
-This website (technology demo) allows you to aggregate and visualize massive amounts of air traffic data. The data is hosted in a [ClickHouse](https://github.com/ClickHouse/ClickHouse/) database and queried on the fly. You can tune the visualizations with custom SQL queries and drill-down from 50 billion records to individual data records.
+Explore billions of ADS-B aircraft positions on an interactive map. [ClickHouse](https://github.com/ClickHouse/ClickHouse/) runs the SQL for each map tile as you pan and zoom. Edit the query to change the visualization or select an area to inspect individual flights.
+
+The [illustrated map guide](https://adsb.exposed/guide.html) explains the colors and filters, with examples from Manhattan, Amsterdam Schiphol and Denver.
 
 ## Examples
 
