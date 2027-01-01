@@ -10,7 +10,8 @@
 --
 -- This is an experiment, and it is not how the service works. See README.md in this directory
 -- for creating and configuring the bucket and the IAM role.
--- Requires ClickHouse Cloud 26.12 or newer: the background compaction of Iceberg tables exists only in ClickHouse Cloud.
+-- Requires ClickHouse Cloud 27.1 or newer: the background compaction of Iceberg tables exists only in ClickHouse Cloud,
+-- and writes data files of limited size since 27.1.
 
 
 SET allow_insert_into_iceberg = 1; -- For CREATE TABLE and INSERT.
@@ -52,21 +53,21 @@ SET allow_insert_into_iceberg = 1; -- For CREATE TABLE and INSERT.
 -- - every incremental refresh writes its rows with ORDER BY, so the row groups and pages inside the new files are selective;
 --   the files themselves cover the whole world.
 --
--- The compaction (the SETTINGS of the tables). Every refresh adds a small file, which every tile query has to open.
--- The background compaction of ClickHouse Cloud merges them: it selects the files smaller than
--- iceberg_data_file_size_lower_threshold_compaction (compressed size), up to iceberg_max_number_datafiles_to_compact of them
--- and up to iceberg_compaction_max_bytes_to_merge (150 GiB) in total, merge-sorts them by the sort order of the table,
--- and writes a single file. A merge reads its inputs with a budget of its own (iceberg_compaction_parquet_memory_high_watermark,
--- 512 MiB, and a few threads), so it takes a few hundred MiB to 2 GiB of memory, like a merge of MergeTree.
--- The lower threshold is 1 GiB: the files of the refreshes are merged, up to 16 at a time, and merged again until they are 1 GiB
--- compressed. The larger files, like the history, are never merged again. Don't raise the threshold to several GiB:
--- every merge would then rewrite 16 large files into one, and before ClickHouse Cloud 26.12, merges like that took all the memory
--- of a server (ClickHouse/clickhouse-private#88214).
--- The compaction runs once a day (iceberg_compaction_delay_bias): the files of a day (96 refreshes) are merged into files
--- sorted by the Morton curve, so their row groups and pages are skipped by tile queries. The number of the files of the new data
--- grows by a few files a day; to restore the layout of the history, the tables can be rebuilt (see README.md).
--- Every merge is committed as soon as it finishes (since ClickHouse Cloud 26.12; before, the merges were committed in batches,
--- and a merge that was not committed yet was lost on restart, ClickHouse/clickhouse-private#83542).
+-- The compaction (the SETTINGS of the tables). Every refresh adds a small file covering the whole world, which every tile
+-- query has to open. The background compaction of ClickHouse Cloud merges them: it selects the runs of files smaller than
+-- iceberg_data_file_size_lower_threshold_compaction (compressed size), up to iceberg_max_number_datafiles_to_compact files
+-- and up to iceberg_compaction_max_bytes_to_merge (150 GiB) in total, merge-sorts them by the sort order of the table, and
+-- writes a sorted run: files of iceberg_compaction_max_bytes_in_data_file (512 MiB by default) that cover consecutive ranges
+-- of the Morton curve, so a tile query skips most of them by min/max. The larger runs are merged by the merge selector
+-- of MergeTree, which merges the runs of similar size. A merge takes up to 2 GiB of memory, like a merge of MergeTree.
+-- Before ClickHouse Cloud 27.1, a merge wrote a single file, and as the runs were merged again and again, the files
+-- grew to 100+ GB with footers of 100-200 MB, which every query touching a file had to read and parse:
+-- a tile query took 10-30 seconds. If a table still has iceberg_compaction_max_bytes_in_data_file = '1Ti' from the settings
+-- of older versions, where the setting was a different one, set it to '512Mi'.
+-- Before ClickHouse Cloud 26.12, merges of large files were not limited in memory and took all the memory of a server
+-- (ClickHouse/clickhouse-private#88214), and merges were committed in batches, so a merge that was not committed yet
+-- was lost on restart (ClickHouse/clickhouse-private#83542).
+-- The compaction runs once a day (iceberg_compaction_delay_bias).
 -- allow_experimental_cleanup_old_data_files_compaction deletes the merged files, together with the snapshots
 -- that referenced them, iceberg_compaction_data_cleanup (3 hours) after the compaction.
 --
@@ -281,37 +282,31 @@ ORDER BY mortonEncode(mercator_x, mercator_y), time;
 --     WHERE database = currentDatabase() AND table LIKE 'planes_mercator_iceberg%' ORDER BY made_current_at DESC;
 
 
--- 4. The history: copy the rows up to the remembered block numbers, in 256 batches by the Morton code.
--- A batch is a contiguous range of the Morton curve, which is a tile of zoom level 4: {chunk} goes from 0 to 255.
--- It is read by the primary key, and the batches together write the whole table in the Morton order.
+-- 4. The history: copy the rows up to the remembered block numbers, in ranges of the Morton curve.
+-- copy.sh runs copy.sql (the same SELECT as the views, restricted to a range) for every range of ranges.tsv,
+-- a few at a time:
+--
+--     ./ranges.py > ranges.tsv
+--     ./copy.sh planes_mercator_iceberg_sample100 planes_mercator_sample100 {N100} 8
+--     ./copy.sh planes_mercator_iceberg_sample10 planes_mercator_sample10 {N10} 16
+--     ./copy.sh planes_mercator_iceberg planes_mercator {N} 24
+--
+-- A range is read by the primary key, and written with ORDER BY the sorting key of the source, which is read in order,
+-- without sorting, so the ranges together write the whole table in the Morton order, in files of consecutive ranges of it.
+-- ranges.py makes about 1000 ranges with the same number of rows (about 400 million of the whole table), from the distribution
+-- in the 1% sample. With ranges of the same area instead (e.g. the 256 tiles of zoom level 4), the largest ones, over Europe
+-- and North America, take a day with a single writer. The cell of the coordinates (0, 0) alone contains about 5% of the rows
+-- (the positions that were not known) in a few values of the Morton code, so it is split into ranges by time.
 -- Every INSERT is a single Iceberg commit (with max_insert_threads = 1); if one fails, nothing of it is committed,
--- and only this batch has to be repeated. The files it uploaded before the failure stay as orphan files, see section 6.
--- The batches are of uneven size: the tiles over Europe and North America contain most of the data.
--- The batches can run while the views keep refreshing, and in parallel with each other: the rows don't overlap
--- (split by the block number), and a commit that conflicts with a concurrent one is retried (up to 100 times)
--- on top of the latest snapshot, carrying the cursor of the latest refresh forward.
-
--- Run for every {chunk} from 0 to 255, e.g. with clickhouse-client --param_chunk=..., possibly a few at a time.
--- The same for planes_mercator_sample10 with {N10} and planes_mercator_sample100 with {N100}.
-
-INSERT INTO planes_mercator_iceberg
-SELECT mercator_x, mercator_y, bitShiftRight(mortonEncode(mercator_x, mercator_y), 2) AS mercator_morton, * REPLACE (
-    ['A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'B0', 'B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7',
-     'C0', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', ''][CAST(aircraft_category, 'Int8')] AS aircraft_category,
-    ['', 'none', 'general', 'downed', 'lifeguard', 'minfuel', 'nordo', 'unlawful', 'reserved'][CAST(aircraft_emergency, 'Int8')] AS aircraft_emergency,
-    arrayFilter(x -> x != '', arrayMap(x -> ['althold', 'approach', 'autopilot', 'lnav', 'tcas', 'vnav'][CAST(x, 'Int8')], aircraft_nav_modes)) AS aircraft_nav_modes,
-    ['', 'adsb.lol', 'adsbexchange', 'airplanes.live'][CAST(data_source, 'Int8')] AS data_source)
-FROM planes_mercator
-WHERE _block_number <= {N}
-    AND mortonEncode(mercator_x, mercator_y) BETWEEN bitShiftLeft({chunk:UInt64}, 56) AND bitShiftLeft({chunk:UInt64}, 56) + 0x00FFFFFFFFFFFFFF
-ORDER BY mortonEncode(mercator_x, mercator_y), time -- The sorting key of the source: it is read in order, without sorting.
-SETTINGS
-    allow_insert_into_iceberg = 1, -- Here as well, as the batches may run in separate sessions.
-    max_insert_threads = 1, -- A single writer: one commit, so the batch is atomic, and files of consecutive Morton ranges.
-                            -- With several threads (4 by default in ClickHouse Cloud), every thread commits separately,
-                            -- so a failure can leave a part of the batch, and every file spans the whole batch.
-    iceberg_insert_max_rows_in_data_file = 100000000,
-    iceberg_insert_max_bytes_in_data_file = '4Gi'; -- Uncompressed, gives the data files of a few hundred MB.
+-- and only this range has to be repeated: copy.sh retries it, and can be run again. The files it uploaded before
+-- the failure stay as orphan files, see section 6.
+-- The INSERTs run in the Morton order: the compaction merges the files of neighboring commits, which are then
+-- neighboring areas of the map.
+-- The copy can run while the views keep refreshing, and in parallel: the rows don't overlap (split by the block number),
+-- and a commit that conflicts with a concurrent one is retried (up to 100 times) on top of the latest snapshot,
+-- carrying the cursor of the latest refresh forward.
+-- In ClickHouse Cloud, the copy of the whole table (400 billion rows, 15.6 TB in 200 thousand files) took 7 hours
+-- with 24 parallel INSERTs, taking about 6 GB of memory each.
 
 
 -- 5. Read access for the website.
